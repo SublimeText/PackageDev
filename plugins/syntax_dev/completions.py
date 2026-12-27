@@ -1,3 +1,4 @@
+import html
 import logging
 import re
 from collections import namedtuple
@@ -13,6 +14,7 @@ from ..lib.scope_data import (
     COMPILED_HEADS,
     create_scope_suffix_completion,
 )
+from .inheritance import inherited_syntaxes
 
 __all__ = ('SyntaxDefCompletionsListener', 'PackagedevCommitScopeCompletionCommand')
 
@@ -121,6 +123,29 @@ def format_completions(items, annotation="", kind=sublime.KIND_AMBIGUOUS):
         )
         for trigger, row in items
     ]
+
+
+def format_inherited_completions(items, path, kind=sublime.KIND_AMBIGUOUS):
+    """Format completions for definitions of an extended syntax at resource `path`."""
+    file_name = path.rpartition("/")[2]
+    packages_path = "${packages}" + path[len("Packages"):]
+    completions = []
+    for trigger, row in items:
+        url = sublime.command_url(
+            "open_file", {"file": f"{packages_path}:{row}", "encoded_position": True}
+        )
+        completions.append(
+            sublime.CompletionItem(
+                trigger=trigger,
+                annotation=file_name.rpartition(".")[0],
+                kind=kind,
+                details=(
+                    f"Defined at line <a href='{url}'>{row}</a>"
+                    f" of {html.escape(file_name)}"
+                ),
+            )
+        )
+    return completions
 
 
 class SyntaxDefCompletionsListener(sublime_plugin.ViewEventListener):
@@ -304,14 +329,47 @@ class SyntaxDefCompletionsListener(sublime_plugin.ViewEventListener):
                 # print("Unexpected prefix mismatch: {} vs {}".format(real_prefix, prefix))
                 return []
 
-        return format_completions(
-            [
-                (self.view.substr(r), self.view.rowcol(r.begin())[0] + 1)
-                for r in self.view.find_by_selector("entity.name.class.context")
-            ],
-            annotation="",
-            kind=TPL_CONTEXT.kind,
+        return self._complete_definitions(
+            "entity.name.class.context", "contexts", TPL_CONTEXT.kind
         )
+
+    def _complete_definitions(self, selector, attribute, kind):
+        """Complete names defined in this or any of the extended syntaxes.
+
+        Args:
+            selector (str): Selector matching the definitions in the view.
+            attribute (str): The `Syntax` field holding inherited definitions.
+            kind (tuple): The completion kind.
+        """
+        local = [
+            (self.view.substr(r), self.view.rowcol(r.begin())[0] + 1)
+            for r in self.view.find_by_selector(selector)
+        ]
+        completions = format_completions(local, annotation="", kind=kind)
+
+        known = {name for name, _ in local}
+        extends = [
+            self.view.substr(r)
+            for r in self.view.find_by_selector(
+                "meta.extends.sublime-syntax meta.path.sublime-syntax"
+            )
+        ]
+        for path, syntax in inherited_syntaxes(extends, self._folder()):
+            items = []
+            for name, row in getattr(syntax, attribute):
+                if name not in known:
+                    known.add(name)
+                    items.append((name, row))
+            completions += format_inherited_completions(items, path, kind)
+
+        return completions
+
+    def _folder(self):
+        """Return the resource path of the folder containing the view's file."""
+        try:
+            return str(ResourcePath.from_file_path(self.view.file_name()).parent)
+        except (TypeError, ValueError):
+            return ""
 
     def _complete_syntax_file(self):
         completions = []
@@ -322,10 +380,7 @@ class SyntaxDefCompletionsListener(sublime_plugin.ViewEventListener):
         if not isinstance(excludes, list):
             excludes = []
 
-        try:
-            my_folder = str(ResourcePath.from_file_path(self.view.file_name()).parent)
-        except (TypeError, ValueError):
-            my_folder = ""
+        my_folder = self._folder()
 
         for syntax in sublime.list_syntaxes():
             if any(fnmatch(syntax.path, pattern) for pattern in excludes):
@@ -444,23 +499,11 @@ class SyntaxDefCompletionsListener(sublime_plugin.ViewEventListener):
         return [create_scope_suffix_completion(base_suffix)]
 
     def _complete_variable(self):
-        return format_completions(
-            [
-                (self.view.substr(r), self.view.rowcol(r.begin())[0] + 1)
-                for r in self.view.find_by_selector("entity.name.constant")
-            ],
-            annotation="",
-            kind=TPL_VARIABLE.kind,
-        )
+        return self._complete_definitions("entity.name.constant", "variables", TPL_VARIABLE.kind)
 
     def _complete_branch_point(self):
-        return format_completions(
-            [
-                (self.view.substr(r), self.view.rowcol(r.begin())[0] + 1)
-                for r in self.view.find_by_selector("entity.name.label.branch-point")
-            ],
-            annotation="",
-            kind=TPL_BRANCH.kind,
+        return self._complete_definitions(
+            "entity.name.label.branch-point", "branch_points", TPL_BRANCH.kind
         )
 
     def _determine_version(self):

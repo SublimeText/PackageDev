@@ -23,7 +23,10 @@ This is a package for Sublime Text.
   This only catches syntax-level incompatibilities, not runtime ones
   (e.g. builtin generics such as `set[X]` used as a base class,
   which only work as of Python 3.9).
-- There is no repo Python test suite.
+- Python tests live in `tests/` and run inside Sublime Text via the UnitTesting package.
+  Run them headlessly (requires Docker) with `../UnitTesting/docker/ut-run-tests . --file tests/<file>`,
+  or with the `UnitTesting: Test Current Package` command.
+- Most plugin code is not covered by tests.
   Use Sublime Text as the primary runtime check.
 
 ## Syntax Tests
