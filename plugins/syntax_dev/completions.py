@@ -8,7 +8,7 @@ import sublime
 import sublime_plugin
 from sublime_lib.resource_path import ResourcePath
 
-from ..lib import get_setting, inhibit_word_completions, syntax_paths
+from ..lib import get_setting, syntax_paths
 from ..lib.scope_data import (
     COMMIT_SCOPE_COMPLETION_CMD,
     COMPILED_HEADS,
@@ -253,8 +253,12 @@ class SyntaxDefCompletionsListener(sublime_plugin.ViewEventListener):
     def is_applicable(cls, settings):
         return settings.get('syntax') == syntax_paths.SYNTAX_DEF
 
-    @inhibit_word_completions
     def on_query_completions(self, prefix, locations):
+        clist = sublime.CompletionList()
+        sublime.set_timeout_async(lambda: self.query_completions(clist, prefix, locations))
+        return clist
+
+    def query_completions(self, clist, prefix, locations):
 
         def match_selector(selector, offset=0):
             """Verify scope for each location."""
@@ -308,7 +312,10 @@ class SyntaxDefCompletionsListener(sublime_plugin.ViewEventListener):
             # Standard completions for unmatched regions
             result = self._complete_keyword(prefix, locations)
 
-        return result
+        if result:
+            clist.set_completions(result, sublime.AutoCompleteFlags.INHIBIT_WORD_COMPLETIONS)
+        else:
+            clist.set_completions([])
 
     def _line_prefix(self, point):
         _, col = self.view.rowcol(point)
