@@ -29,7 +29,7 @@ quote-style = "preserve"
 
 
 [tool.ty.analysis]
-allowed-unresolved-imports = ["sublime", "sublime_plugin", "sublime_lib.**"]
+allowed-unresolved-imports = ["sublime", "sublime_plugin", "sublime_lib.**", "unittesting"]
 
 [tool.ty.environment]
 # ST considers the "parent" Packages folder to be the root.

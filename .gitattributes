@@ -1,3 +1,4 @@
 uv.lock export-ignore
 CLAUDE.md export-ignore
 .claude/** export-ignore
+tests/** export-ignore
